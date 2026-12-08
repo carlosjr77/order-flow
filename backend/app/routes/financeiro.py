@@ -212,6 +212,21 @@ def obter_relatorio_cliente(
     )
 
 
+@router.get("/clientes/relatorio")
+def obter_relatorio_clientes(
+    cliente_ids: List[int] = Query(..., min_length=1),
+    data_inicio: date = Query(...),
+    data_fim: date = Query(...),
+    tipo_data: Literal["emissao", "vencimento"] = "emissao",
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Notas consolidadas de vários clientes no período, excluindo canceladas."""
+    return financeiro.relatorio_cliente(
+        db, cliente_ids=cliente_ids, data_inicio=data_inicio, data_fim=data_fim, tipo_data=tipo_data
+    )
+
+
 @router.get("/clientes/{cliente_id}/extrato")
 def obter_extrato(
     cliente_id: int,

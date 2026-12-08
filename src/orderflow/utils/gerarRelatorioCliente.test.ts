@@ -20,6 +20,21 @@ const relatorio = (quantidade: number): RelatorioCliente => ({
   gerado_em: '2026-11-06T10:00:00',
 });
 
+const relatorioMultiplo = (): RelatorioCliente => {
+  const dados = relatorio(2);
+  return {
+    ...dados,
+    clientes: [
+      { id: 1, nome: 'SMALL RIDERS BAR', documento: null, telefone: null },
+      { id: 2, nome: 'SMALL RIDERS COZINHA', documento: null, telefone: null },
+    ],
+    titulos: dados.titulos.map((titulo, indice) => ({
+      ...titulo,
+      cliente_nome: indice === 0 ? 'SMALL RIDERS BAR' : 'SMALL RIDERS COZINHA',
+    })),
+  };
+};
+
 describe('relatório de notas por cliente', () => {
   it('nomeia o arquivo sem acentos e com o período', () => {
     expect(nomeArquivoRelatorio(relatorio(1))).toBe('Relatorio_Joao_Comercio_2026-03-01_a_2026-04-30.pdf');
@@ -38,5 +53,15 @@ describe('relatório de notas por cliente', () => {
 
   it('gera o PDF mesmo sem notas no período', () => {
     expect(gerarRelatorioClientePdf(relatorio(0)).getNumberOfPages()).toBe(1);
+  });
+
+  it('identifica os clientes no relatório consolidado', () => {
+    const dados = relatorioMultiplo();
+    const pdf = gerarRelatorioClientePdf(dados);
+
+    expect(pdf.internal.pageSize.getWidth()).toBeGreaterThan(pdf.internal.pageSize.getHeight());
+    expect(pdf.output()).toContain('SMALL RIDERS BAR');
+    expect(pdf.output()).toContain('SMALL RIDERS COZINHA');
+    expect(nomeArquivoRelatorio(dados)).toBe('Relatorio_Clientes_2_2026-03-01_a_2026-04-30.pdf');
   });
 });

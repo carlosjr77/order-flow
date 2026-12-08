@@ -461,6 +461,7 @@ def _condicoes_filtro(
     *,
     busca: Optional[str] = None,
     cliente_id: Optional[int] = None,
+    cliente_ids: Optional[list[int]] = None,
     status: Optional[str] = None,
     tipo_data: str = "emissao",
     data_inicio: Optional[date] = None,
@@ -479,6 +480,8 @@ def _condicoes_filtro(
         filtros.append(_filtro_busca(busca))
     if cliente_id is not None:
         filtros.append(Venda.cliente_id == cliente_id)
+    elif cliente_ids:
+        filtros.append(Venda.cliente_id.in_(cliente_ids))
     if status == STATUS_ABERTO:
         filtros.append(and_(pago == 0, saldo > 0))
     elif status == STATUS_PARCIAL:
@@ -512,6 +515,7 @@ def buscar_titulos(
     *,
     busca: Optional[str] = None,
     cliente_id: Optional[int] = None,
+    cliente_ids: Optional[list[int]] = None,
     status: Optional[str] = None,
     tipo_data: str = "emissao",
     data_inicio: Optional[date] = None,
@@ -536,6 +540,7 @@ def buscar_titulos(
             pagos,
             busca=busca,
             cliente_id=cliente_id,
+            cliente_ids=cliente_ids,
             status=status,
             tipo_data=tipo_data,
             data_inicio=data_inicio,
@@ -740,20 +745,24 @@ def extrato_cliente(db: Session, cliente_id: int) -> dict:
 
 def relatorio_cliente(
     db: Session,
-    cliente_id: int,
+    cliente_id: Optional[int] = None,
     *,
+    cliente_ids: Optional[list[int]] = None,
     data_inicio: date,
     data_fim: date,
     tipo_data: str = "emissao",
 ) -> dict:
     """Notas do cliente no período, com quantidade e totais calculados no banco."""
-    cliente = db.get(Cliente, cliente_id)
-    if cliente is None:
+    ids = list(dict.fromkeys(cliente_ids or ([cliente_id] if cliente_id is not None else [])))
+    if not ids:
+        raise _nao_encontrado("Cliente não encontrado")
+    clientes_por_id = {cliente.id: cliente for cliente in db.query(Cliente).filter(Cliente.id.in_(ids)).all()}
+    if len(clientes_por_id) != len(ids):
         raise _nao_encontrado("Cliente não encontrado")
 
     resultado = buscar_titulos(
         db,
-        cliente_id=cliente_id,
+        cliente_ids=ids,
         tipo_data=tipo_data,
         data_inicio=data_inicio,
         data_fim=data_fim,
@@ -761,12 +770,18 @@ def relatorio_cliente(
         ordenar_por_data=True,
     )
     totais = resultado["totais"]
-    return {
+    clientes = [
+        {
+            "id": clientes_por_id[cliente_id].id,
+            "nome": clientes_por_id[cliente_id].nome,
+            "documento": clientes_por_id[cliente_id].documento,
+            "telefone": clientes_por_id[cliente_id].telefone,
+        }
+        for cliente_id in ids
+    ]
+    relatorio = {
         "cliente": {
-            "id": cliente.id,
-            "nome": cliente.nome,
-            "documento": cliente.documento,
-            "telefone": cliente.telefone,
+            **clientes[0],
         },
         "periodo": {"data_inicio": data_inicio, "data_fim": data_fim, "tipo_data": tipo_data},
         "resumo": {
@@ -775,9 +790,12 @@ def relatorio_cliente(
             "valor_pago": totais["valor_pago"],
             "saldo_pendente": totais["saldo"],
         },
-        "titulos": [
+        "titulos": resultado["itens"] if len(ids) > 1 else [
             {chave: valor for chave, valor in item.items() if chave not in ("cliente_id", "cliente_nome", "cliente_documento")}
             for item in resultado["itens"]
         ],
         "gerado_em": datetime.now(_BRASILIA).replace(tzinfo=None),
     }
+    if len(ids) > 1:
+        relatorio["clientes"] = clientes
+    return relatorio

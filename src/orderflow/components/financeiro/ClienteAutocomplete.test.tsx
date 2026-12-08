@@ -26,6 +26,28 @@ const Campo: React.FC<{ onSelecionar: (c: Cliente) => void; onEnter?: () => void
   );
 };
 
+const CampoMultiplo: React.FC = () => {
+  const [valor, setValor] = useState('');
+  const [selecionados, setSelecionados] = useState<Cliente[]>([]);
+  const adicionar = (clientes: Cliente[]) => {
+    setSelecionados((atuais) => [...atuais, ...clientes.filter((cliente) => !atuais.some((item) => item.id === cliente.id))]);
+  };
+  return (
+    <>
+      <ClienteAutocomplete
+        id="campo-multiplo"
+        valor={valor}
+        multiplo
+        idsSelecionados={selecionados.map((cliente) => cliente.id)}
+        onValorChange={setValor}
+        onSelecionar={(cliente) => adicionar([cliente])}
+        onSelecionarMultiplos={adicionar}
+      />
+      <output data-testid="ids-selecionados">{selecionados.map((cliente) => cliente.id).join(',')}</output>
+    </>
+  );
+};
+
 const digitar = (texto: string) => fireEvent.change(screen.getByRole('combobox'), { target: { value: texto } });
 const teclar = (tecla: string) => fireEvent.keyDown(screen.getByRole('combobox'), { key: tecla });
 
@@ -108,5 +130,19 @@ describe('ClienteAutocomplete', () => {
     fireEvent.mouseDown(await screen.findByText('Baru Cozinha'));
     expect(onSelecionar).toHaveBeenCalledWith(BARUS[2]);
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('seleciona todos os resultados da busca múltipla e mantém o foco no campo', async () => {
+    render(<CampoMultiplo />);
+    const campo = screen.getByRole('combobox');
+    campo.focus();
+    digitar('Baru');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Selecionar todos (3)' }));
+
+    expect(screen.getByTestId('ids-selecionados')).toHaveTextContent('1,2,3');
+    expect(campo).toHaveValue('');
+    expect(document.activeElement).toBe(campo);
+    expect(listarClientes).toHaveBeenLastCalledWith(0, 1000, 'Baru');
   });
 });

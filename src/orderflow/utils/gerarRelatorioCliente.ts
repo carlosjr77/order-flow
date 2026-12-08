@@ -14,6 +14,10 @@ export const descreverPeriodo = ({ periodo }: RelatorioCliente): string =>
   })`;
 
 export const nomeArquivoRelatorio = (relatorio: RelatorioCliente): string => {
+  const quantidadeClientes = relatorio.clientes?.length ?? 0;
+  if (quantidadeClientes > 1) {
+    return `Relatorio_Clientes_${quantidadeClientes}_${relatorio.periodo.data_inicio}_a_${relatorio.periodo.data_fim}.pdf`;
+  }
   const nome = relatorio.cliente.nome
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -24,7 +28,9 @@ export const nomeArquivoRelatorio = (relatorio: RelatorioCliente): string => {
 
 /** Relatório de notas do cliente no período: cabeçalho, resumo, tabela detalhada e rodapé paginado. */
 export const gerarRelatorioClientePdf = (relatorio: RelatorioCliente, nomeEmpresa?: string): jsPDF => {
-  const pdf = new jsPDF('p', 'mm', 'a4') as DocumentoComTabela;
+  const clientes = relatorio.clientes ?? [relatorio.cliente];
+  const multiplo = clientes.length > 1;
+  const pdf = new jsPDF(multiplo ? 'l' : 'p', 'mm', 'a4') as DocumentoComTabela;
   const largura = pdf.internal.pageSize.getWidth();
   const altura = pdf.internal.pageSize.getHeight();
   const margem = 14;
@@ -42,10 +48,10 @@ export const gerarRelatorioClientePdf = (relatorio: RelatorioCliente, nomeEmpres
   pdf.text('Relatório de Notas por Cliente', margem, 22);
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(10);
-  pdf.text(`Cliente: ${cliente.nome}`, margem, 30);
-  pdf.text(`CPF/CNPJ: ${cliente.documento || 'Não informado'}`, margem, 35.5);
-  pdf.text(`Período: ${descreverPeriodo(relatorio)}`, margem, 41);
-  pdf.text(`Data de emissão: ${new Date(relatorio.gerado_em).toLocaleString('pt-BR')}`, margem, 46.5);
+  pdf.text(multiplo ? `Clientes selecionados: ${clientes.length}` : `Cliente: ${cliente.nome}`, margem, 30);
+  if (!multiplo) pdf.text(`CPF/CNPJ: ${cliente.documento || 'Não informado'}`, margem, 35.5);
+  pdf.text(`Período: ${descreverPeriodo(relatorio)}`, margem, multiplo ? 35.5 : 41);
+  pdf.text(`Data de emissão: ${new Date(relatorio.gerado_em).toLocaleString('pt-BR')}`, margem, multiplo ? 41 : 46.5);
 
   // Resumo em quatro blocos
   const larguraBloco = (largura - margem * 2 - 9) / 4;
@@ -79,8 +85,11 @@ export const gerarRelatorioClientePdf = (relatorio: RelatorioCliente, nomeEmpres
     footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' },
     styles: { fontSize: 8, cellPadding: 1.8 },
     showFoot: 'lastPage',
-    head: [['Nota', 'Emissão', 'Vencimento', 'Status', 'Valor', 'Pago', 'Pendente']],
+    head: [multiplo
+      ? ['Cliente', 'Nota', 'Emissão', 'Vencimento', 'Status', 'Valor', 'Pago', 'Pendente']
+      : ['Nota', 'Emissão', 'Vencimento', 'Status', 'Valor', 'Pago', 'Pendente']],
     body: relatorio.titulos.map((titulo) => [
+      ...(multiplo ? [titulo.cliente_nome || 'Cliente sem cadastro'] : []),
       titulo.descricao,
       formatarData(titulo.data_emissao),
       formatarData(titulo.data_vencimento),
@@ -91,14 +100,16 @@ export const gerarRelatorioClientePdf = (relatorio: RelatorioCliente, nomeEmpres
     ]),
     foot: [[
       `Total (${resumo.quantidade} nota${resumo.quantidade === 1 ? '' : 's'})`,
-      '',
+      ...(multiplo ? ['', ''] : ['']),
       '',
       '',
       formatarMoeda(resumo.valor_total),
       formatarMoeda(resumo.valor_pago),
       formatarMoeda(resumo.saldo_pendente),
     ]],
-    columnStyles: { 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right', fontStyle: 'bold' } },
+    columnStyles: multiplo
+      ? { 5: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right', fontStyle: 'bold' } }
+      : { 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right', fontStyle: 'bold' } },
   });
 
   if (relatorio.titulos.length === 0) {
@@ -116,7 +127,7 @@ export const gerarRelatorioClientePdf = (relatorio: RelatorioCliente, nomeEmpres
     pdf.setFontSize(7.5);
     pdf.setTextColor(...CINZA);
     pdf.text(
-      `${cliente.nome} · ${resumo.quantidade} nota(s) · Total ${formatarMoeda(resumo.valor_total)} · Pendente ${formatarMoeda(resumo.saldo_pendente)}`,
+      `${multiplo ? `${clientes.length} clientes` : cliente.nome} · ${resumo.quantidade} nota(s) · Total ${formatarMoeda(resumo.valor_total)} · Pendente ${formatarMoeda(resumo.saldo_pendente)}`,
       margem,
       altura - 7
     );

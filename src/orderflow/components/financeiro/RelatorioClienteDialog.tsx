@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Printer } from 'lucide-react';
+import { Download, Printer, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -22,7 +22,7 @@ const CLASSE_SELECT =
 const primeiroDiaDoMes = () => `${dataDeHoje().slice(0, 8)}01`;
 
 export const RelatorioClienteDialog: React.FC<RelatorioClienteDialogProps> = ({ aberto, clienteInicial, onFechar }) => {
-  const [cliente, setCliente] = useState<ClienteResumo | null>(null);
+  const [clientes, setClientes] = useState<ClienteResumo[]>([]);
   const [textoCliente, setTextoCliente] = useState('');
   const [dataInicio, setDataInicio] = useState(primeiroDiaDoMes());
   const [dataFim, setDataFim] = useState(dataDeHoje());
@@ -33,14 +33,14 @@ export const RelatorioClienteDialog: React.FC<RelatorioClienteDialogProps> = ({ 
 
   useEffect(() => {
     if (!aberto) return;
-    setCliente(clienteInicial ?? null);
-    setTextoCliente(clienteInicial?.nome ?? '');
+    setClientes(clienteInicial ? [clienteInicial] : []);
+    setTextoCliente('');
     setErro('');
     setResumo(null);
   }, [aberto, clienteInicial]);
 
-  const problema = !cliente
-    ? 'Selecione o cliente na lista.'
+  const problema = clientes.length === 0
+    ? 'Selecione ao menos um cliente na lista.'
     : !dataInicio || !dataFim
       ? 'Informe a data inicial e a final.'
       : dataInicio > dataFim
@@ -48,14 +48,18 @@ export const RelatorioClienteDialog: React.FC<RelatorioClienteDialogProps> = ({ 
         : '';
 
   const gerar = async (destino: 'abrir' | 'baixar') => {
-    if (problema || !cliente || gerando) return;
+    if (problema || clientes.length === 0 || gerando) return;
     // A aba é aberta já no clique: depois de esperar a API, o navegador bloquearia o pop-up.
     const aba = destino === 'abrir' ? window.open('', '_blank') : null;
     setGerando(true);
     setErro('');
     try {
       const [relatorio, empresa] = await Promise.all([
-        apiClient.obterRelatorioCliente(cliente.id, { data_inicio: dataInicio, data_fim: dataFim, tipo_data: tipoData }),
+        apiClient.obterRelatorioClientes(clientes.map((cliente) => cliente.id), {
+          data_inicio: dataInicio,
+          data_fim: dataFim,
+          tipo_data: tipoData,
+        }),
         (apiClient.obterDadosEmpresa() as Promise<DadosEmpresa | null>).catch(() => null),
       ]);
       setResumo(relatorio.resumo);
@@ -91,17 +95,51 @@ export const RelatorioClienteDialog: React.FC<RelatorioClienteDialogProps> = ({ 
             <ClienteAutocomplete
               id="relatorio-cliente"
               valor={textoCliente}
+              multiplo
+              idsSelecionados={clientes.map((cliente) => cliente.id)}
               onValorChange={(texto) => {
                 setTextoCliente(texto);
-                setCliente(null);
                 setResumo(null);
               }}
               onSelecionar={(selecionado) => {
-                setTextoCliente(selecionado.nome);
-                setCliente({ id: selecionado.id, nome: selecionado.nome });
+                setClientes((atuais) => atuais.some((cliente) => cliente.id === selecionado.id)
+                  ? atuais
+                  : [...atuais, { id: selecionado.id, nome: selecionado.nome }]);
+                setResumo(null);
+              }}
+              onSelecionarMultiplos={(selecionados) => {
+                setClientes((atuais) => {
+                  const idsAtuais = new Set(atuais.map((cliente) => cliente.id));
+                  return [...atuais, ...selecionados
+                    .filter((cliente) => !idsAtuais.has(cliente.id))
+                    .map(({ id, nome }) => ({ id, nome }))];
+                });
                 setResumo(null);
               }}
             />
+            {clientes.length > 0 && (
+              <ul aria-label="Clientes selecionados" className="mt-2 flex flex-wrap gap-2">
+                {clientes.map((cliente) => (
+                  <li key={cliente.id}>
+                    <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-sky-200 bg-sky-50 py-1 pl-3 pr-1 text-sm text-sky-900">
+                      <span className="truncate">{cliente.nome}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remover ${cliente.nome}`}
+                        title={`Remover ${cliente.nome}`}
+                        className="rounded-full p-1 hover:bg-sky-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        onClick={() => {
+                          setClientes((atuais) => atuais.filter((item) => item.id !== cliente.id));
+                          setResumo(null);
+                        }}
+                      >
+                        <X aria-hidden="true" className="h-3.5 w-3.5" />
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

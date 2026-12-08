@@ -7,6 +7,7 @@ from app.models import NFe
 from app.utils import financeiro as fin
 
 URL = "/api/financeiro/clientes/{}/relatorio"
+URL_MULTIPLO = "/api/financeiro/clientes/relatorio"
 
 
 @pytest.fixture
@@ -27,7 +28,7 @@ def cenario(db, criar_cliente, criar_venda):
         alocacoes=[(marco.id, Decimal("1500.00"))],
     )
     db.commit()
-    return {"joao": joao, "marco": marco, "abril": abril}
+    return {"joao": joao, "outro": outro, "marco": marco, "abril": abril}
 
 
 def relatorio(client, headers, cliente_id, **params):
@@ -68,6 +69,31 @@ def test_relatorio_por_vencimento(client, operador_headers, cenario):
     ).json()
     assert [t["venda_id"] for t in dados["titulos"]] == [cenario["abril"].id]
     assert dados["resumo"]["quantidade"] == 1
+
+
+def test_relatorio_consolida_clientes_e_identifica_cada_nota(client, operador_headers, cenario):
+    resposta = client.get(
+        URL_MULTIPLO,
+        params={
+            "cliente_ids": [cenario["joao"].id, cenario["outro"].id],
+            "data_inicio": "2026-03-01",
+            "data_fim": "2026-04-30",
+        },
+        headers=operador_headers,
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    dados = resposta.json()
+    assert [cliente["nome"] for cliente in dados["clientes"]] == ["João Comércio", "Outro"]
+    assert dados["resumo"] == {
+        "quantidade": 3,
+        "valor_total": 6231.0,
+        "valor_pago": 1500.0,
+        "saldo_pendente": 4731.0,
+    }
+    assert [titulo["cliente_nome"] for titulo in dados["titulos"]] == [
+        "João Comércio", "Outro", "João Comércio"
+    ]
 
 
 def test_periodo_sem_notas_retorna_resumo_zerado(client, operador_headers, cenario):

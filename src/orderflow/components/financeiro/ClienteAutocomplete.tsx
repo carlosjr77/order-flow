@@ -1,10 +1,12 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { useDebounce } from '../../hooks/useDebounce';
 import { apiClient } from '../../services/api';
 import { Cliente } from '../../types';
 
 export const LIMITE_SUGESTOES = 20;
+const LIMITE_RESULTADOS_MULTIPLOS = 1000;
 export const MINIMO_CARACTERES = 2;
 
 interface ClienteAutocompleteProps {
@@ -13,6 +15,9 @@ interface ClienteAutocompleteProps {
   placeholder?: string;
   onValorChange: (texto: string) => void;
   onSelecionar: (cliente: Cliente) => void;
+  multiplo?: boolean;
+  idsSelecionados?: number[];
+  onSelecionarMultiplos?: (clientes: Cliente[]) => void;
   /**
    * Enter sem sugestão destacada pelas setas. Sem esta função, Enter escolhe a primeira sugestão.
    * Enter com sugestão destacada sempre escolhe a destacada.
@@ -30,6 +35,9 @@ export const ClienteAutocomplete: React.FC<ClienteAutocompleteProps> = ({
   placeholder = 'Nome ou CPF/CNPJ do cliente',
   onValorChange,
   onSelecionar,
+  multiplo = false,
+  idsSelecionados = [],
+  onSelecionarMultiplos,
   onEnter,
 }) => {
   const [sugestoes, setSugestoes] = useState<Cliente[]>([]);
@@ -56,7 +64,7 @@ export const ClienteAutocomplete: React.FC<ClienteAutocompleteProps> = ({
     let cancelado = false;
     setBuscando(true);
     apiClient
-      .listarClientes(0, LIMITE_SUGESTOES, termo)
+      .listarClientes(0, multiplo ? LIMITE_RESULTADOS_MULTIPLOS : LIMITE_SUGESTOES, termo)
       .then((clientes) => {
         if (cancelado) return;
         setSugestoes(clientes as Cliente[]);
@@ -72,14 +80,30 @@ export const ClienteAutocomplete: React.FC<ClienteAutocompleteProps> = ({
     return () => {
       cancelado = true;
     };
-  }, [termo]);
+  }, [multiplo, termo]);
 
   const selecionar = (cliente: Cliente) => {
+    if (multiplo) {
+      setAberto(false);
+      setSugestoes([]);
+      setDestacado(-1);
+      onSelecionar(cliente);
+      onValorChange('');
+      return;
+    }
     nomeEscolhido.current = cliente.nome.trim();
     setAberto(false);
     setSugestoes([]);
     setDestacado(-1);
     onSelecionar(cliente);
+  };
+
+  const selecionarTodos = () => {
+    onSelecionarMultiplos?.(sugestoesAtuais.filter((cliente) => !idsSelecionados.includes(cliente.id)));
+    setAberto(false);
+    setSugestoes([]);
+    setDestacado(-1);
+    onValorChange('');
   };
 
   const listaVisivel = aberto && termo.length >= MINIMO_CARACTERES && !buscando;
@@ -133,39 +157,52 @@ export const ClienteAutocomplete: React.FC<ClienteAutocompleteProps> = ({
         </span>
       )}
       {listaVisivel && (
-        <ul
-          id={idLista}
-          role="listbox"
-          className="absolute z-50 mt-1 w-full max-h-64 overflow-auto rounded-md border border-slate-200 bg-white shadow-lg"
-        >
-          {sugestoesAtuais.length === 0 ? (
-            <li className="px-3 py-2 text-sm text-slate-500">Nenhum cliente encontrado com "{termo}".</li>
-          ) : (
-            sugestoesAtuais.map((cliente, indice) => (
-              <li
-                key={cliente.id}
-                id={`${idLista}-${indice}`}
-                role="option"
-                aria-selected={indice === destacado}
-                className={`cursor-pointer px-3 py-2 text-sm ${indice === destacado ? 'bg-sky-100' : 'hover:bg-sky-50'}`}
-                // onMouseDown para selecionar antes do blur fechar a lista.
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  selecionar(cliente);
-                }}
-                onMouseEnter={() => setDestacado(indice)}
-              >
-                <span className="font-medium text-slate-800">{cliente.nome}</span>
-                {cliente.documento && <span className="ml-2 text-xs text-slate-500">{cliente.documento}</span>}
+        <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg">
+          {multiplo && termo && sugestoesAtuais.length > 0 && (
+            <button
+              type="button"
+              className="w-full border-b border-slate-200 px-3 py-2 text-left text-sm font-medium text-sky-700 hover:bg-sky-50"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={selecionarTodos}
+            >
+              Selecionar todos ({sugestoesAtuais.length})
+            </button>
+          )}
+          <ul id={idLista} role="listbox" className="max-h-64 overflow-auto">
+            {sugestoesAtuais.length === 0 ? (
+              <li className="px-3 py-2 text-sm text-slate-500">Nenhum cliente encontrado com "{termo}".</li>
+            ) : (
+              sugestoesAtuais.map((cliente, indice) => {
+                const selecionado = idsSelecionados.includes(cliente.id);
+                return (
+                  <li
+                    key={cliente.id}
+                    id={`${idLista}-${indice}`}
+                    role="option"
+                    aria-selected={selecionado || indice === destacado}
+                    className={`flex cursor-pointer items-center justify-between px-3 py-2 text-sm ${indice === destacado ? 'bg-sky-100' : 'hover:bg-sky-50'}`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      if (!selecionado) selecionar(cliente);
+                    }}
+                    onMouseEnter={() => setDestacado(indice)}
+                  >
+                    <span>
+                      <span className="font-medium text-slate-800">{cliente.nome}</span>
+                      {cliente.documento && <span className="ml-2 text-xs text-slate-500">{cliente.documento}</span>}
+                    </span>
+                    {selecionado && <Check aria-label="Selecionado" className="h-4 w-4 text-sky-600" />}
+                  </li>
+                );
+              })
+            )}
+            {sugestoesAtuais.length === (multiplo ? LIMITE_RESULTADOS_MULTIPLOS : LIMITE_SUGESTOES) && (
+              <li className="border-t px-3 py-2 text-xs text-slate-500">
+                Mostrando os {multiplo ? LIMITE_RESULTADOS_MULTIPLOS : LIMITE_SUGESTOES} primeiros. Digite mais para refinar.
               </li>
-            ))
-          )}
-          {sugestoesAtuais.length === LIMITE_SUGESTOES && (
-            <li className="border-t px-3 py-2 text-xs text-slate-500">
-              Mostrando os {LIMITE_SUGESTOES} primeiros. Digite mais para refinar.
-            </li>
-          )}
-        </ul>
+            )}
+          </ul>
+        </div>
       )}
     </div>
   );

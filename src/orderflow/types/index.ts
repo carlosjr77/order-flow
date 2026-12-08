@@ -161,6 +161,7 @@ export interface RecebimentoFinanceiro {
 
 export interface TituloExtrato {
   venda_id: number;
+  cliente_nome?: string | null;
   numero_nfe: number | null;
   descricao: string;
   data_emissao: string | null;
@@ -173,6 +174,7 @@ export interface TituloExtrato {
 
 export interface RelatorioCliente {
   cliente: { id: number; nome: string; documento: string | null; telefone: string | null };
+  clientes?: Array<{ id: number; nome: string; documento: string | null; telefone: string | null }>;
   periodo: { data_inicio: string; data_fim: string; tipo_data: TipoDataFiltro };
   resumo: { quantidade: number; valor_total: number; valor_pago: number; saldo_pendente: number };
   titulos: TituloExtrato[];

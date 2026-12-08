@@ -283,6 +283,15 @@ export class APIClient {
     return this.request(`/api/financeiro/clientes/${clienteId}/relatorio?${params}`, 'GET');
   }
 
+  async obterRelatorioClientes(
+    clienteIds: number[],
+    periodo: { data_inicio: string; data_fim: string; tipo_data: TipoDataFiltro }
+  ): Promise<RelatorioCliente> {
+    const params = new URLSearchParams(periodo);
+    clienteIds.forEach((id) => params.append('cliente_ids', String(id)));
+    return this.request(`/api/financeiro/clientes/relatorio?${params}`, 'GET');
+  }
+
   async obterExtratoCliente(clienteId: number): Promise<ExtratoCliente> {
     return this.request(`/api/financeiro/clientes/${clienteId}/extrato`, 'GET');
   }
